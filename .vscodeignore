@@ -1,0 +1,7 @@
+.codebuddy/**
+src/**
+test-dist/**
+node_modules/**
+tsconfig*.json
+webpack.config.js
+.gitignore

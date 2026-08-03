@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./test-dist",
+    "rootDir": "./src",
+    "noEmit": false
+  },
+  "exclude": [],
+  "include": [
+    "src/codebuddy/codebuddyTypes.ts",
+    "src/codebuddy/quotaParser.ts",
+    "src/codebuddy/quotaSummary.ts",
+    "src/codebuddy/quotaAlert.ts",
+    "src/test/**/*.ts"
+  ]
+}

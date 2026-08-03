@@ -1,0 +1,81 @@
+{
+  "name": "codebuddy-usage",
+  "displayName": "CodeBuddy Usage",
+  "description": "独立查看 CodeBuddy CN 配额、重置时间和赠送包到期时间。",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lenonss/CodeBuddyUsageVScode-Extension.git"
+  },
+  "engines": {
+    "vscode": ">=1.90.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "codebuddyUsage.login", "title": "CodeBuddy：登录并授权" },
+      { "command": "codebuddyUsage.open", "title": "CodeBuddy：打开配额面板" },
+      { "command": "codebuddyUsage.refresh", "title": "CodeBuddy：刷新配额" },
+      { "command": "codebuddyUsage.logout", "title": "CodeBuddy：退出登录" },
+      { "command": "codebuddyUsage.cancel", "title": "CodeBuddy：取消授权" }
+    ],
+    "configuration": {
+      "title": "CodeBuddy Usage",
+      "properties": {
+        "codebuddyUsage.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "启用独立 CodeBuddy CN 配额状态栏和后台刷新。"
+        },
+        "codebuddyUsage.refreshSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 60,
+          "maximum": 3600,
+          "description": "配额后台刷新周期（秒）。"
+        },
+        "codebuddyUsage.lowPercent": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "低余额提醒阈值（剩余百分比）。"
+        },
+        "codebuddyUsage.expiryHours": {
+          "type": "number",
+          "default": 24,
+          "minimum": 1,
+          "maximum": 720,
+          "description": "赠送包临期提醒阈值（小时）。"
+        },
+        "codebuddyUsage.alertCooldownMinutes": {
+          "type": "number",
+          "default": 360,
+          "minimum": 1,
+          "maximum": 10080,
+          "description": "同类提醒的冷却时间（分钟）。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./tsconfig.json",
+    "check": "tsc -p ./tsconfig.json --noEmit",
+    "test": "tsc -p ./tsconfig.test.json && node --test test-dist/test/*.test.js",
+    "bundle": "webpack --mode production",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.2.1",
+    "ts-loader": "^9.5.1",
+    "typescript": "^5.7.2",
+    "webpack": "^5.97.1",
+    "webpack-cli": "^6.0.1"
+  }
+}
