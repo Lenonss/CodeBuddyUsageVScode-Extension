@@ -4,6 +4,9 @@ import { getAlerts } from '../codebuddy/quotaAlert';
 import { parseQuota } from '../codebuddy/quotaParser';
 import { sumQuota } from '../codebuddy/quotaSummary';
 import { parseUsage } from '../codebuddy/usageParser';
+import { getRange, makeQuery } from '../codebuddy/usageRange';
+import { makeUsageStats } from '../codebuddy/usageStats';
+import { isNewer, normalizeVer, pickVsix } from '../update/updateUtils';
 
 test('parses cycle and gift packs independently', () => {
 	const now = Date.UTC(2026, 7, 3);
@@ -56,4 +59,49 @@ test('calculates local-day usage and keeps newest unique records', () => {
 	assert.equal(usage.todayUsed, 2.5);
 	assert.equal(usage.recent.length, 2);
 	assert.equal(usage.recent[0].requestId, 'new');
+});
+
+test('usage stats aggregate trend and cache samples', () => {
+	const stats = makeUsageStats([
+		{ requestId: '1', credit: 2, requestTime: Date.parse('2026-08-03T10:10:00'), cacheHit: true },
+		{ requestId: '2', credit: 3, requestTime: Date.parse('2026-08-03T10:40:00'), cacheHit: false }
+	]);
+	assert.equal(stats.totalUsed, 5);
+	assert.equal(stats.trend.length, 1);
+	assert.deepEqual(stats.cache, { status: 'available', hits: 1, samples: 2, rate: 0.5 });
+});
+
+test('usage range uses local day boundaries and adaptive grain', () => {
+	const now = new Date(2026, 7, 3, 12, 30);
+	const today = getRange('today', now);
+	const week = getRange('7d', now);
+	assert.equal(new Date(today.start).getHours(), 0);
+	assert.equal(today.grain, 'hour');
+	assert.equal(week.grain, 'day');
+	assert.equal(makeQuery(week, 2, 20).pageNum, 2);
+});
+
+test('usage stats aggregate records by local day', () => {
+	const stats = makeUsageStats([
+		{ requestId: '1', credit: 1, requestTime: new Date(2026, 7, 2, 10).getTime() },
+		{ requestId: '2', credit: 2, requestTime: new Date(2026, 7, 2, 22).getTime() },
+		{ requestId: '3', credit: 3, requestTime: new Date(2026, 7, 3, 9).getTime() }
+	], 'day');
+	assert.equal(stats.trend.length, 2);
+	assert.equal(stats.trend[0].credit, 3);
+});
+
+test('usage stats report unsupported cache fields', () => {
+	const stats = makeUsageStats([{ requestId: '1', credit: 1, requestTime: Date.now() }]);
+	assert.deepEqual(stats.cache, { status: 'unsupported' });
+});
+
+test('updater compares versions and selects secure vsix', () => {
+	assert.equal(normalizeVer(' v1.2.3 '), '1.2.3');
+	assert.equal(isNewer('1.3.0', '1.2.9'), true);
+	assert.equal(isNewer('1.2.0', '1.2.0'), false);
+	assert.equal(pickVsix([
+		{ name: 'note.txt', browser_download_url: 'https://example.com/note.txt' },
+		{ name: 'codebuddy.vsix', browser_download_url: 'https://example.com/codebuddy.vsix' }
+	])?.name, 'codebuddy.vsix');
 });

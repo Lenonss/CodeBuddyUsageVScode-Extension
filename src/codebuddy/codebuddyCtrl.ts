@@ -3,11 +3,14 @@ import { CodeBuddyAuth } from './codebuddyAuth';
 import { getAlerts } from './quotaAlert';
 import { parseQuota } from './quotaParser';
 import { sumQuota } from './quotaSummary';
-import { CodeBuddySnapshot, CodeBuddyUsageInfo, UsageRequest } from './codebuddyTypes';
-import { parseUsage } from './usageParser';
+import { CodeBuddySnapshot, CodeBuddyUsage, CodeBuddyUsageInfo, UsageViewState } from './codebuddyTypes';
+import { parseRecords, parseUsage } from './usageParser';
+import { getRange, makeQuery, UsageRange } from './usageRange';
+import { makeUsageStats } from './usageStats';
 import { CodeBuddyConfig } from '../config/configuration';
 import { CodeBuddyStatus } from '../statusBar/codebuddyStatus';
 import { CodeBuddyAction, CodeBuddyPanel } from '../webview/codebuddyPanel';
+import { UsageAction, UsagePanel } from '../webview/usagePanel';
 
 const ALERT_KEY = 'codebuddyUsage.alerts';
 
@@ -15,7 +18,13 @@ const ALERT_KEY = 'codebuddyUsage.alerts';
 export class CodeBuddyCtrl implements vscode.Disposable {
 	private timer?: NodeJS.Timeout;
 	private refreshTask?: Promise<void>;
+	private usageTask?: Promise<void>;
+	private usageAbort?: AbortController;
+	private range: UsageRange = '7d';
+	private page = 1;
+	private pageSize = 50;
 	private snapshot: CodeBuddySnapshot;
+	private readonly listeners = new Set<(snapshot: CodeBuddySnapshot) => void>();
 
 	/**
 	 * 创建独立 CodeBuddy 控制器。
@@ -30,6 +39,7 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 		private readonly auth: CodeBuddyAuth,
 		private readonly status: CodeBuddyStatus,
 		private readonly panel: CodeBuddyPanel,
+		private readonly usagePanel: UsagePanel,
 		private readonly state: vscode.Memento,
 		private readonly getConfig: () => CodeBuddyConfig
 	) {
@@ -61,6 +71,24 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 	 */
 	public open(): void {
 		this.panel.show(this.snapshot);
+	}
+
+	/** @author ddj 2026年08月03号 @description 打开并查询用量分析。 */
+	public openUsage(): void {
+		this.usagePanel.show(this.snapshot);
+		void this.loadUsage();
+	}
+
+	/**
+	 * 订阅脱敏快照更新。
+	 * @author ddj 2026年08月03号
+	 * @param listener 快照回调。
+	 * @returns 可释放订阅。
+	 */
+	public subscribe(listener: (snapshot: CodeBuddySnapshot) => void): vscode.Disposable {
+		this.listeners.add(listener);
+		listener(this.snapshot);
+		return { dispose: () => this.listeners.delete(listener) };
 	}
 
 	/**
@@ -118,6 +146,18 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 	}
 
 	/**
+	 * 响应用量范围和分页动作。
+	 * @author ddj 2026年08月03号
+	 * @param action 已校验的用量动作。
+	 */
+	public async usageAction(action: UsageAction): Promise<void> {
+		if (action.action === 'range') { this.range = action.range; this.page = 1; }
+		if (action.action === 'page') this.page = action.page;
+		if (action.action === 'size') { this.pageSize = action.pageSize; this.page = 1; }
+		await this.loadUsage();
+	}
+
+	/**
 	 * 配置变化后重建定时器。
 	 * @author ddj 2026年08月03号
 	 */
@@ -133,8 +173,11 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 	public dispose(): void {
 		if (this.timer) clearInterval(this.timer);
 		this.auth.cancel();
+		this.listeners.clear();
+		this.usageAbort?.abort();
 		this.status.dispose();
 		this.panel.dispose();
+		this.usagePanel.dispose();
 	}
 
 	/**
@@ -164,18 +207,72 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 	}
 
 	/**
-	 * 生成覆盖本地今天及最近记录的消费明细查询。
+	 * 生成后台状态栏所需七日用量查询。
 	 * @author ddj 2026年08月03号
 	 * @returns 服务端明细查询参数。
 	 */
-	private usageQuery(): UsageRequest {
-		const now = new Date();
-		const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-		const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
-		return {
-			startTime: this.localTime(start), endTime: this.localTime(now),
-			pageNum: 1, pageSize: 100
-		};
+	private usageQuery() {
+		return makeQuery(getRange('7d'), 1, 100);
+	}
+
+	/** @author ddj 2026年08月03号 @description 共享独立用量查询任务。 */
+	private loadUsage(): Promise<void> {
+		this.usageAbort?.abort();
+		this.usageAbort = new AbortController();
+		const signal = this.usageAbort.signal;
+		this.usageTask = this.runUsage(signal).finally(() => {
+			if (this.usageAbort?.signal === signal) this.usageTask = undefined;
+		});
+		return this.usageTask;
+	}
+
+	/** @author ddj 2026年08月03号 @description 查询当前页并聚合选择范围。 */
+	private async runUsage(signal: AbortSignal): Promise<void> {
+		if (!await this.auth.getSession()) return;
+		const range = getRange(this.range);
+		this.setUsage({ ...this.emptyUsage(range.label), loading: true });
+		try {
+			const first = await this.auth.getUsage(makeQuery(range, this.page, this.pageSize), { signal });
+			const total = Math.max(0, Number(first.total) || 0);
+			const totalPages = Math.max(1, Math.ceil(total / this.pageSize));
+			if (this.page > totalPages) { this.page = totalPages; return this.runUsage(signal); }
+			const all = await this.fetchAll(range.key, total, signal);
+			const stats = makeUsageStats(all.records, range.grain);
+			stats.details = parseRecords(first);
+			stats.truncated = !all.complete;
+			this.setUsage({ range: range.key, rangeLabel: range.label, stats, pager: { page: this.page, pageSize: this.pageSize, total, totalPages }, loading: false, complete: all.complete });
+		} catch (error) {
+			if (signal.aborted) return;
+			const message = error instanceof Error ? error.message : '用量查询失败';
+			this.setUsage({ ...this.emptyUsage(range.label), loading: false, error: message });
+		}
+	}
+
+	/** @author ddj 2026年08月03号 @description 分批读取范围统计记录。 */
+	private async fetchAll(rangeKey: UsageRange, total: number, signal: AbortSignal): Promise<{ records: CodeBuddyUsage[]; complete: boolean }> {
+		const range = getRange(rangeKey);
+		const size = 100;
+		const totalPages = Math.ceil(total / size);
+		const maxPages = Math.min(totalPages, 20);
+		const records: CodeBuddyUsage[] = [];
+		for (let page = 1; page <= maxPages; page += 4) {
+			const pages = Array.from({ length: Math.min(4, maxPages - page + 1) }, (_, index) => page + index);
+			const results = await Promise.all(pages.map(value => this.auth.getUsage(makeQuery(range, value, size), { signal })));
+			for (const result of results) records.push(...parseRecords(result));
+		}
+		const unique = new Map(records.map(record => [record.requestId, record]));
+		return { records: [...unique.values()].sort((a, b) => b.requestTime - a.requestTime), complete: totalPages <= maxPages };
+	}
+
+	/** @author ddj 2026年08月03号 @description 发布独立用量状态。 */
+	private setUsage(view: UsageViewState): void {
+		this.snapshot = { ...this.snapshot, usageView: view };
+		this.publish();
+	}
+
+	/** @author ddj 2026年08月03号 @description 生成用量空状态。 */
+	private emptyUsage(label: string): UsageViewState {
+		return { range: this.range, rangeLabel: label, stats: makeUsageStats([]), pager: { page: this.page, pageSize: this.pageSize, total: 0, totalPages: 1 }, loading: false, complete: true };
 	}
 
 	/**
@@ -240,6 +337,8 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 			summary: this.snapshot.summary, usage: this.snapshot.usage
 		});
 		this.panel.update(this.snapshot);
+		this.usagePanel.update(this.snapshot);
+		for (const listener of this.listeners) listener(this.snapshot);
 	}
 
 	/**

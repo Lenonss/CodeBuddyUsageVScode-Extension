@@ -1,4 +1,5 @@
 import { CodeBuddyRawUsage, CodeBuddyUsage, CodeBuddyUsageInfo, CodeBuddyUsagePage } from './codebuddyTypes';
+import { makeUsageStats } from './usageStats';
 
 const RECENT_LIMIT = 5;
 
@@ -10,20 +11,32 @@ const RECENT_LIMIT = 5;
  * @returns 今日消耗和最近记录。
  */
 export function parseUsage(page: CodeBuddyUsagePage, now = new Date()): CodeBuddyUsageInfo {
-	const rows = Array.isArray(page.data) ? page.data : [];
-	const unique = new Map<string, CodeBuddyUsage>();
-	for (const [index, row] of rows.entries()) {
-		const usage = parseRow(row, index);
-		if (!usage || unique.has(usage.requestId)) continue;
-		unique.set(usage.requestId, usage);
-	}
-	const records = [...unique.values()].sort((left, right) => right.requestTime - left.requestTime);
+	const records = parseRecords(page);
 	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 	const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
-	const todayUsed = records.reduce((sum, item) => {
-		return item.requestTime >= start && item.requestTime < end ? sum + item.credit : sum;
-	}, 0);
-	return { todayUsed, recent: records.slice(0, RECENT_LIMIT), available: true };
+	const today = records.filter(item => item.requestTime >= start && item.requestTime < end);
+	const stats = makeUsageStats(records);
+	const todayUsed = today.reduce((sum, item) => sum + item.credit, 0);
+	return { todayUsed, recent: records.slice(0, RECENT_LIMIT), available: true, stats };
+}
+
+/**
+ * 解析单页真实消费记录并按时间倒序。
+ * @author ddj 2026年08月03号
+ * @param page 原始消费明细分页数据。
+ * @returns 标准化且去重的消费记录。
+ */
+export function parseRecords(page: CodeBuddyUsagePage): CodeBuddyUsage[] {
+	const raw = Array.isArray(page.data) ? page.data : [];
+	const list: CodeBuddyUsage[] = [];
+	const seen = new Set<string>();
+	raw.forEach((entry, index) => {
+		const row = parseRow(entry, index);
+		if (!row || seen.has(row.requestId)) return;
+		seen.add(row.requestId);
+		list.push(row);
+	});
+	return list.sort((left, right) => right.requestTime - left.requestTime);
 }
 
 /**
@@ -44,8 +57,23 @@ function parseRow(raw: CodeBuddyRawUsage, index: number): CodeBuddyUsage | undef
 		requestTime,
 		model: readText(raw.model),
 		client: readText(raw.client),
-		description: readText(raw.inputTrunc, raw.input)
+		description: readText(raw.inputTrunc, raw.input),
+		cacheHit: readCache(raw)
 	};
+}
+
+/**
+ * 读取服务端明确提供的缓存命中标记。
+ * @author ddj 2026年08月03号
+ * @param raw 服务端原始记录。
+ * @returns 缓存命中状态；没有可靠字段时返回 undefined。
+ */
+function readCache(raw: CodeBuddyRawUsage): boolean | undefined {
+	const value = raw.cacheHit ?? raw.cache_hit ?? raw.cached;
+	if (typeof value === 'boolean') return value;
+	if (value === 1 || value === '1' || value === 'true') return true;
+	if (value === 0 || value === '0' || value === 'false') return false;
+	return undefined;
 }
 
 /**

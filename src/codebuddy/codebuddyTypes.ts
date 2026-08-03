@@ -87,6 +87,9 @@ export interface CodeBuddyRawUsage {
 	requestTime?: string;
 	inputTrunc?: string;
 	input?: string;
+	cacheHit?: boolean | number | string;
+	cache_hit?: boolean | number | string;
+	cached?: boolean | number | string;
 	[key: string]: unknown;
 }
 
@@ -105,6 +108,49 @@ export interface CodeBuddyUsage {
 	client?: string;
 	requestTime: number;
 	description?: string;
+	cacheHit?: boolean;
+}
+
+/** 消耗趋势时间点。 @author ddj 2026年08月03号 */
+export interface UsagePoint {
+	time: number;
+	credit: number;
+	count: number;
+}
+
+/** 缓存命中统计。 @author ddj 2026年08月03号 */
+export type CacheStats =
+	| { status: 'available'; hits: number; samples: number; rate: number }
+	| { status: 'unsupported' }
+	| { status: 'empty' };
+
+/** 用量统计展示模型。 @author ddj 2026年08月03号 */
+export interface UsageStats {
+	totalUsed: number;
+	count: number;
+	details: CodeBuddyUsage[];
+	trend: UsagePoint[];
+	cache: CacheStats;
+	truncated: boolean;
+}
+
+/** 用量页服务端分页信息。 @author ddj 2026年08月03号 */
+export interface UsagePager {
+	page: number;
+	pageSize: number;
+	total: number;
+	totalPages: number;
+}
+
+/** 独立用量分析页面状态。 @author ddj 2026年08月03号 */
+export interface UsageViewState {
+	range: 'today' | '7d' | '30d';
+	rangeLabel: string;
+	stats: UsageStats;
+	pager: UsagePager;
+	loading: boolean;
+	complete: boolean;
+	error?: string;
 }
 
 /** 消费明细展示状态。 @author ddj 2026年08月03号 */
@@ -112,6 +158,7 @@ export interface CodeBuddyUsageInfo {
 	todayUsed: number;
 	recent: CodeBuddyUsage[];
 	available: boolean;
+	stats?: UsageStats;
 	error?: string;
 }
 
@@ -186,6 +233,7 @@ export interface CodeBuddySnapshot {
 	packages: CodeBuddyPack[];
 	summary?: CodeBuddySummary;
 	usage?: CodeBuddyUsageInfo;
+	usageView?: UsageViewState;
 	updatedAt?: number;
 	error?: string;
 }

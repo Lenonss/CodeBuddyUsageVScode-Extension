@@ -7,6 +7,9 @@ export interface CodeBuddyConfig {
 	lowPercent: number;
 	expiryHours: number;
 	alertCooldown: number;
+	detailLimit: number;
+	updateEnabled: boolean;
+	updateHours: number;
 }
 
 /**
@@ -21,7 +24,10 @@ export function readConfig(): CodeBuddyConfig {
 		refreshSeconds: clamp(config.get('refreshSeconds', 300), 60, 3600),
 		lowPercent: clamp(config.get('lowPercent', 20), 0, 100),
 		expiryHours: clamp(config.get('expiryHours', 24), 1, 720),
-		alertCooldown: clamp(config.get('alertCooldownMinutes', 360), 1, 10080)
+		alertCooldown: clamp(config.get('alertCooldownMinutes', 360), 1, 10080),
+		detailLimit: clamp(config.get('detailLimit', 50), 10, 100),
+		updateEnabled: config.get('updateCheck.enabled', true),
+		updateHours: clamp(config.get('updateCheck.intervalHours', 24), 1, 168)
 	};
 }
 
