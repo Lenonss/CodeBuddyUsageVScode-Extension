@@ -1,12 +1,13 @@
 import * as vscode from 'vscode';
 import {
-	AuthStatus, CodeBuddyAlert, CodeBuddyQuota, CodeBuddySummary, CodeBuddyUsage, CodeBuddyUsageInfo
+	AuthStatus, CodeBuddyAlert, CodeBuddyQuota, CodeBuddySummary, CodeBuddyUsage, CodeBuddyUsageInfo, DailyBudget
 } from '../codebuddy/codebuddyTypes';
 
 export interface CodeBuddySnapshot {
 	auth: AuthStatus;
 	quota?: CodeBuddyQuota;
 	summary?: CodeBuddySummary;
+	daily?: DailyBudget;
 	usage?: CodeBuddyUsageInfo;
 	alerts?: CodeBuddyAlert[];
 }
@@ -103,8 +104,14 @@ export class CodeBuddyStatus implements vscode.Disposable {
 	 */
 	private getQuotaText(snapshot: CodeBuddySnapshot): string {
 		const remaining = this.formatNum(snapshot.summary?.remaining ?? 0);
-		const today = snapshot.usage?.available ? this.formatNum(snapshot.usage.todayUsed) : '--';
-		return `$(hubot) 今日 ${today}｜剩余 ${remaining}`;
+		if (!snapshot.daily) {
+			const today = snapshot.usage?.available ? this.formatNum(snapshot.usage.todayUsed) : '--';
+			return `$(hubot) 今日 ${today}｜剩余 ${remaining}`;
+		}
+		const dailyText = snapshot.daily.remaining <= 0
+			? '今日余额耗尽'
+			: `今日可用 ${this.formatNum(snapshot.daily.remaining)}`;
+		return `$(hubot) ${dailyText}｜剩余 ${remaining}`;
 	}
 
 	/**
@@ -141,6 +148,11 @@ export class CodeBuddyStatus implements vscode.Disposable {
 		const tip = new vscode.MarkdownString();
 		tip.appendMarkdown('**CodeBuddy 积分**  \n');
 		tip.appendMarkdown(`今日消耗：**${this.formatNum(snapshot.usage?.todayUsed ?? 0)}**  \n`);
+		if (snapshot.daily) {
+			const exhausted = snapshot.daily.remaining <= 0 ? '（今日余额耗尽）' : '';
+			tip.appendMarkdown(`今日可用：**${this.formatNum(snapshot.daily.remaining)}**${exhausted}  \n`);
+			tip.appendMarkdown(`今日配额：**${this.formatNum(snapshot.daily.total)}**  \n`);
+		}
 		tip.appendMarkdown(`剩余可用：**${this.formatNum(snapshot.summary?.remaining ?? 0)}**  \n`);
 		if (snapshot.quota?.updatedAt) {
 			tip.appendMarkdown(`更新时间：${this.escapeText(new Date(snapshot.quota.updatedAt).toLocaleString())}\n\n`);

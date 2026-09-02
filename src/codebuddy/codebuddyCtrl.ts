@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { CodeBuddyAuth } from './codebuddyAuth';
+import { makeDailyBudget } from './dailyBudget';
 import { getAlerts } from './quotaAlert';
 import { parseQuota } from './quotaParser';
 import { sumQuota } from './quotaSummary';
@@ -197,9 +198,10 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 		const quota = parseQuota(billing.value);
 		const summary = sumQuota(quota);
 		const usageInfo = this.readUsage(usage);
+		const daily = makeDailyBudget(quota, usageInfo.todayUsed, quota.updatedAt);
 		const alerts = getAlerts(quota, this.getConfig().lowPercent, this.getConfig().expiryHours);
 		this.snapshot = {
-			...this.makeSnap('authenticated'), packages: quota.packs, summary,
+			...this.makeSnap('authenticated'), packages: quota.packs, summary, daily,
 			usage: usageInfo, updatedAt: quota.updatedAt
 		};
 		this.publish();
@@ -334,7 +336,7 @@ export class CodeBuddyCtrl implements vscode.Disposable {
 				: { state: 'signedOut' as const, refreshing: false as const };
 		this.status.update({
 			auth, quota: { packs: this.snapshot.packages, updatedAt: this.snapshot.updatedAt ?? 0 },
-			summary: this.snapshot.summary, usage: this.snapshot.usage
+			summary: this.snapshot.summary, daily: this.snapshot.daily, usage: this.snapshot.usage
 		});
 		this.panel.update(this.snapshot);
 		this.usagePanel.update(this.snapshot);

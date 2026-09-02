@@ -232,6 +232,7 @@ export interface CodeBuddySnapshot {
 	account?: { displayName?: string };
 	packages: CodeBuddyPack[];
 	summary?: CodeBuddySummary;
+	daily?: DailyBudget;
 	usage?: CodeBuddyUsageInfo;
 	usageView?: UsageViewState;
 	updatedAt?: number;
@@ -244,6 +245,14 @@ export interface CodeBuddySummary {
 	used: number;
 	remaining: number;
 	urgent?: CodeBuddyPack;
+}
+
+/** 日可用余额展示模型。 @author ddj 2026年09月02号 */
+export interface DailyBudget {
+	total: number;
+	used: number;
+	remaining: number;
+	days: number;
 }
 
 /** 配额告警类型。 @author ddj 2026年08月03号 */
